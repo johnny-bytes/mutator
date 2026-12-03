@@ -68,8 +68,8 @@ def _test_directory_text() -> str:
 HELP = f"""\
 Usage: mutator [options] [path-or-filter ...]
 
-Discover mutation sites in Clojure, Java, Go, TypeScript, Rust, Python, and Swift,
-run the project's tests against each one, and write `.metrics/mutate` for
+Discover mutation sites in Clojure, Java, Go, TypeScript, Rust, Python, Swift,
+and PHP, run the project's tests against each one, and write `.metrics/mutate` for
 uml-viewer. Namespaces and function names are the ones crapper writes into
 `.metrics/crap.edn`.
 
@@ -155,6 +155,7 @@ Coverage, when it is produced, uses the same commands as crapper:
   Python       coverage.py LCOV
   Swift        swift test --enable-code-coverage, then llvm-cov JSON;
                or xcodebuild test and xcrun xccov view --report --json
+  PHP          Pest or PHPUnit --coverage-clover
 
 SwiftPM tests are `swift test`. Xcode and iOS tests are `xcodebuild test`.
 iOS runs only on a Mac with Xcode.

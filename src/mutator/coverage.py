@@ -4,8 +4,8 @@ Java uses JaCoCo source lines. Go uses statement profiles, which name a
 file by its module import path, the way crapper names it. Clojure prefers
 Cloverage's per-line form counts, then LCOV. Swift uses the regions crapper
 reads from llvm-cov JSON, or an xccov function summary when the report has
-no regions. The other languages use LCOV. A file that does not appear in a
-report has no coverage data.
+no regions. PHP uses Clover statement and method lines. The other languages
+use LCOV. A file that does not appear in a report has no coverage data.
 """
 
 from __future__ import annotations
@@ -246,6 +246,14 @@ def _go_lines(root: Path, profile, source_path: str) -> set[int] | None:
     return covered
 
 
+def _clover_lines(record) -> set[int] | None:
+    """A one-line method has only its method line, so both kinds count."""
+
+    if record is None:
+        return None
+    return _covered_from_pairs(record) | _covered_from_pairs(record.methods)
+
+
 def covered_lines(root: Path, source_path: Path, language: str) -> set[int] | None:
     """Lines with a hit, or None when this file is absent from coverage."""
 
@@ -258,6 +266,8 @@ def covered_lines(root: Path, source_path: Path, language: str) -> set[int] | No
         return _go_lines(root, bundle.go_profile, path)
     if language == "swift":
         return _swift_lines(bundle, path)
+    if language == "php":
+        return _clover_lines(_lookup(bundle.clover, path))
     if language == "clojure":
         html = _covered_from_pairs(_lookup(bundle.form_html, path))
         if html is not None:

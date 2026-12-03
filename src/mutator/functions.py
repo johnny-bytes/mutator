@@ -50,6 +50,12 @@ def _swift_private(header: str) -> bool:
     return re.search(r"\b(?:fileprivate|private)\b", header) is not None
 
 
+def _php_private(header: str) -> bool:
+    """`private` before `function`. A promoted `private` parameter comes after it."""
+
+    return bool(re.search(r"\bprivate\b", header.split("function", 1)[0]))
+
+
 def is_private(language: str, name: str, source: str, start: int, end: int) -> bool:
     """True when uml-viewer should treat the operation as private."""
 
@@ -68,6 +74,8 @@ def is_private(language: str, name: str, source: str, start: int, end: int) -> b
         return _typescript_private(name, header)
     if language == "swift":
         return _swift_private(header)
+    if language == "php":
+        return _php_private(header)
     return False
 
 
