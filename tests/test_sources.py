@@ -57,6 +57,16 @@ CASES = {
     "DerivedData/App.swift": False,
     "src/pkg/Tests/Hidden.swift": False,
     "src/pkg/test/Kept.swift": True,
+    "lib/board.dart": True,
+    "packages/core/lib/src/box.dart": True,
+    "lib/board.g.dart": False,
+    "lib/board.freezed.dart": False,
+    "lib/generated/intl/messages_all.dart": False,
+    "packages/core/test/helpers.dart": False,
+    "packages/core/test/box_test.dart": False,
+    "packages/core/integration_test/app.dart": False,
+    "packages/core/test_driver/app.dart": False,
+    ".dart_tool/flutter_gen/gen_l10n/app_localizations.dart": False,
 }
 
 
@@ -169,3 +179,13 @@ def test_a_skip_directory_is_not_entered(tmp_path):
     (tmp_path / "src").mkdir()
     assert _enter(tmp_path / "src", "test", tmp_path, {"target"}, {"test", "tests"}) is False
     assert _enter(tmp_path / "src", "main", tmp_path, {"target"}, {"test", "tests"}) is True
+
+
+def test_a_dart_helper_under_a_package_test_directory_is_reported_as_a_test(tmp_path, capsys):
+    helper = _write(tmp_path, "packages/core/test/helpers.dart")
+    generated = _write(tmp_path, "packages/core/lib/box.g.dart")
+    chosen = select_files(parse_args(["--root", str(tmp_path), str(helper), str(generated)]))
+    captured = capsys.readouterr()
+    assert chosen == []
+    assert "packages/core/test/helpers.dart" in captured.err
+    assert "box.g.dart" not in captured.err

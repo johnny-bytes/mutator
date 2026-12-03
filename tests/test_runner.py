@@ -166,3 +166,34 @@ def test_php_runs_pest_or_phpunit_from_the_composer_package(tmp_path):
     assert plan_command(tmp_path, source, "php", None) == (["vendor/bin/phpunit", "--no-coverage"], package.resolve())
     (package / "vendor" / "bin" / "pest").write_text("", encoding="utf-8")
     assert plan_command(tmp_path, source, "php", None) == (["vendor/bin/pest", "--no-coverage"], package.resolve())
+
+
+FLUTTER_PUBSPEC = "name: app\ndependencies:\n  flutter:\n    sdk: flutter\n"
+
+
+def _dart_package(root, pubspec):
+    source = root / "lib" / "board.dart"
+    source.parent.mkdir(parents=True)
+    source.write_text("int one() => 1;\n", encoding="utf-8")
+    (root / "pubspec.yaml").write_text(pubspec, encoding="utf-8")
+    return source
+
+
+def test_dart_runs_the_whole_package_suite_without_coverage(tmp_path, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    dart = tmp_path / "packages" / "core"
+    flutter = tmp_path / "packages" / "app"
+    dart_source = _dart_package(dart, "name: core\ndev_dependencies:\n  test: ^1.25.0\n")
+    flutter_source = _dart_package(flutter, FLUTTER_PUBSPEC)
+    assert plan_command(tmp_path, dart_source, "dart", None) == (["dart", "test"], dart.resolve())
+    assert plan_command(tmp_path, flutter_source, "dart", None) == (["flutter", "test"], flutter.resolve())
+
+
+def test_dart_runs_through_fvm_when_the_project_pins_an_sdk(tmp_path, monkeypatch):
+    package = tmp_path / "packages" / "app"
+    source = _dart_package(package, FLUTTER_PUBSPEC)
+    (tmp_path / ".fvmrc").write_text('{"flutter": "3.50.0"}\n', encoding="utf-8")
+    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    assert plan_command(tmp_path, source, "dart", None) == (["fvm", "flutter", "test"], package.resolve())
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    assert plan_command(tmp_path, source, "dart", None) == (["flutter", "test"], package.resolve())

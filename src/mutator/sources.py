@@ -15,6 +15,11 @@ Swift adds its own names. A directory component that ends with ``Tests``
 (``Tests``, ``AppTests``) is a test target at any depth, and so is a file
 named ``*Tests.swift``. ``.build``, ``.swiftpm``, and ``DerivedData`` are
 crapper SKIP_DIRS.
+
+Dart keeps tests in ``test``, ``integration_test``, and ``test_driver`` next
+to each package's ``pubspec.yaml``, so a Dart file under one of those names
+is a test at any depth. A file build_runner, intl, or gen-l10n writes is not
+mutated; crapper.discover.is_generated_file decides that.
 """
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ import os
 from pathlib import Path
 
 SRC_TEST_DIRS = frozenset({"test", "tests"})
+DART_TEST_DIRS = frozenset({"test", "integration_test", "test_driver"})
 
 
 def is_test_path(relative: Path, test_dirs: set[str]) -> bool:
@@ -46,6 +52,12 @@ def _swift_test_relative(relative: Path) -> bool:
     return any(part.endswith("Tests") for part in relative.parts[:-1])
 
 
+def _dart_test_relative(relative: Path) -> bool:
+    if relative.suffix != ".dart":
+        return False
+    return not DART_TEST_DIRS.isdisjoint(relative.parts[:-1])
+
+
 def _relative_to(path: Path, root: Path) -> Path | None:
     try:
         return path.resolve().relative_to(root.resolve())
@@ -63,7 +75,9 @@ def is_mutable_source(path: Path, root: Path, crapper) -> bool:
         return False
     if is_test_path(relative, set(crapper.discover.TEST_DIRS)):
         return False
-    if _swift_test_relative(relative):
+    if _swift_test_relative(relative) or _dart_test_relative(relative):
+        return False
+    if crapper.discover.is_generated_file(path):
         return False
     return not crapper.discover.is_test_file(path.name)
 
@@ -74,7 +88,7 @@ def is_skipped_test(path: Path, root: Path, crapper) -> bool:
     relative = _relative_to(path, root)
     if relative is not None and is_test_path(relative, set(crapper.discover.TEST_DIRS)):
         return True
-    if relative is not None and _swift_test_relative(relative):
+    if relative is not None and (_swift_test_relative(relative) or _dart_test_relative(relative)):
         return True
     return crapper.discover.is_test_file(path.name)
 

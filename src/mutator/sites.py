@@ -7,7 +7,8 @@ TypeScript also mutates `??` to `||` and `?.` to `.` (removed on a call or
 index). Swift mutates `??` to `||` and wraps a boolean condition of `if`,
 `guard`, `while`, or `repeat-while` in `!()`. JavaScript files use the
 TypeScript rules. PHP also mutates `??` to `||`, and flips `TRUE` / `false`
-in the case it is written in.
+in the case it is written in. Dart mutates `??` to `||` and wraps the
+condition of `if`, `while`, or `do-while` in `!()`.
 """
 
 from __future__ import annotations
@@ -47,6 +48,10 @@ _BINARY_PARENTS = {
     "conjunction_expression",
     "disjunction_expression",
     "nil_coalescing_expression",
+    "relational_expression",
+    "logical_and_expression",
+    "logical_or_expression",
+    "if_null_expression",
 }
 
 _UNARY_PARENTS = {
@@ -77,6 +82,28 @@ _SWIFT_SKIP = {
     "if_statement",
     "comment",
 }
+
+# Dart wraps most operator tokens in an `*_operator` node. An operator
+# declaration (`operator ==`) uses the same tokens and is not an expression.
+_DART_OPERATORS = {
+    "multiplicative_operator",
+    "relational_operator",
+    "logical_and_operator",
+    "logical_or_operator",
+    "negation_operator",
+    "prefix_operator",
+}
+_DART_EXPRESSIONS = {
+    "additive_expression",
+    "multiplicative_expression",
+    "relational_expression",
+    "equality_expression",
+    "logical_and_expression",
+    "logical_or_expression",
+    "if_null_expression",
+    "unary_expression",
+}
+_DART_CONDITIONS = {"if_statement", "while_statement", "do_statement"}
 
 _BOOLEANS = {"true": "false", "false": "true", "True": "False", "False": "True"}
 
@@ -175,7 +202,7 @@ def _category(token: str) -> str:
 def _binary_mutant(language: str, token: str) -> str | None:
     if language == "go" and token == "/":
         return None
-    if token == "??" and language not in {"typescript", "swift", "php"}:
+    if token == "??" and language not in {"typescript", "swift", "php", "dart"}:
         return None
     return _BINARY.get(token)
 
@@ -317,6 +344,15 @@ def _parent_type(node) -> str:
     return node.parent.type
 
 
+def _dart_parent(node) -> str:
+    current = node.parent
+    while current is not None and current.type in _DART_OPERATORS:
+        current = current.parent
+    if current is None or current.type not in _DART_EXPRESSIONS:
+        return ""
+    return current.type
+
+
 def _visit_binary(node, token: str, parent: str, language: str, found: list[RawSite]) -> None:
     if parent not in _BINARY_PARENTS:
         return
@@ -386,7 +422,7 @@ def _visit_leaf(node, data: bytes, language: str, found: list[RawSite]) -> None:
     # A literal sits inside the same expression as an operator, so these
     # checks are independent. `0` is a child of `a > 0`, not an operator.
     token = _text(data, node)
-    parent = _parent_type(node)
+    parent = _dart_parent(node) if language == "dart" else _parent_type(node)
     _visit_binary(node, token, parent, language, found)
     _visit_optional(node, token, language, found)
     _visit_not(node, token, parent, found)
@@ -436,11 +472,42 @@ def _visit_swift_conditions(node, data: bytes, found: list[RawSite]) -> None:
         _negate_condition(condition, data, found)
 
 
+def _parenthesized(children):
+    """The test between the parentheses. `if (x case P)` matches a pattern instead."""
+
+    for child in children:
+        if child.type != "(":
+            continue
+        condition = child.next_sibling
+        closing = condition.next_sibling if condition is not None else None
+        return condition if closing is not None and closing.type == ")" else None
+    return None
+
+
+def _dart_condition(node):
+    if node.type == "if_statement":
+        return _parenthesized(node.children)
+    for child in node.children:
+        if child.type == "parenthesized_expression":
+            return _parenthesized(child.children)
+    return None
+
+
+def _visit_dart_condition(node, data: bytes, found: list[RawSite]) -> None:
+    if node.type not in _DART_CONDITIONS:
+        return
+    condition = _dart_condition(node)
+    if condition is not None:
+        _negate_condition(condition, data, found)
+
+
 def _visit_node(node, data: bytes, language: str, found: list[RawSite]) -> None:
     if language == "typescript" and _in_type(node):
         return
     if language == "swift":
         _visit_swift_conditions(node, data, found)
+    if language == "dart":
+        _visit_dart_condition(node, data, found)
     if node.child_count == 0:
         _visit_leaf(node, data, language, found)
     else:

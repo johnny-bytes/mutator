@@ -56,6 +56,12 @@ def _php_private(header: str) -> bool:
     return bool(re.search(r"\bprivate\b", header.split("function", 1)[0]))
 
 
+def _dart_private(name: str) -> bool:
+    """A library-private name starts with `_`. A named constructor is `Type.name`."""
+
+    return name.rsplit(".", 1)[-1].startswith("_")
+
+
 def is_private(language: str, name: str, source: str, start: int, end: int) -> bool:
     """True when uml-viewer should treat the operation as private."""
 
@@ -76,6 +82,8 @@ def is_private(language: str, name: str, source: str, start: int, end: int) -> b
         return _swift_private(header)
     if language == "php":
         return _php_private(header)
+    if language == "dart":
+        return _dart_private(name)
     return False
 
 

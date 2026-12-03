@@ -4,8 +4,9 @@ Java uses JaCoCo source lines. Go uses statement profiles, which name a
 file by its module import path, the way crapper names it. Clojure prefers
 Cloverage's per-line form counts, then LCOV. Swift uses the regions crapper
 reads from llvm-cov JSON, or an xccov function summary when the report has
-no regions. PHP uses Clover statement and method lines. The other languages
-use LCOV. A file that does not appear in a report has no coverage data.
+no regions. PHP uses Clover statement and method lines. Dart uses the LCOV
+crapper copies under target/coverage/dart/, each `SF:` named from the project
+root. The other languages use LCOV. A file that does not appear in a report has no coverage data.
 """
 
 from __future__ import annotations

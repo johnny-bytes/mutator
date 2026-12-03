@@ -290,6 +290,16 @@ def _swift_plan(
     return _xcode_command(project, scheme, destination), project.parent
 
 
+def _dart_plan(root: Path, source: Path) -> tuple[Command, Path]:
+    """The package's whole suite, without coverage. crapper decides Flutter and ``fvm``."""
+
+    runners = ensure_crapper().runners
+    directory = _nearest_marker(source, root, ("pubspec.yaml",))
+    prefix = ["fvm"] if runners.dart_command(directory, root)[0] == "fvm" else []
+    tool = "flutter" if runners.uses_flutter(directory) else "dart"
+    return [*prefix, tool, "test"], directory
+
+
 _PLANS = {
     "clojure": _clojure_plan,
     "java": _java_plan,
@@ -298,6 +308,7 @@ _PLANS = {
     "rust": _rust_plan,
     "python": _python_plan,
     "php": _php_plan,
+    "dart": _dart_plan,
 }
 
 

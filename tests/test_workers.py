@@ -1,4 +1,5 @@
 import errno
+import os
 from pathlib import Path
 
 import pytest
@@ -126,3 +127,51 @@ def test_delete_tree_reraises_after_the_attempts_are_exhausted(tmp_path, monkeyp
     assert caught.value.errno == errno.ENOTEMPTY
     assert sleeps == [0.25, 0.5]
     assert tree.exists()
+
+
+PUB = {
+    "pubspec.yaml": "name: mono\nworkspace:\n  - packages/app\n",
+    ".dart_tool/package_config.json": '{"configVersion": 2, "packages": []}\n',
+    ".dart_tool/package_graph.json": "{}\n",
+    "pubspec.lock": "packages: {}\n",
+    "packages/app/pubspec.yaml": "name: app\nresolution: workspace\n",
+    "packages/app/.dart_tool/pub/workspace_ref.json": '{"workspaceRoot": "../../.."}\n',
+    "packages/app/.dart_tool/version": "3.50.0\n",
+    "packages/app/.dart_tool/test/incremental_kernel": "cache",
+    "packages/app/.dart_tool/flutter_build/stamp": "cache",
+    "packages/app/build/unit_test_assets/AssetManifest.bin": "cache",
+    "packages/app/lib/board.dart": "int one() => 1;\n",
+    "packages/app/test/board_test.dart": "void main() {}\n",
+}
+
+
+def test_a_dart_worker_keeps_its_own_dart_tool_and_a_private_pub_resolution(tmp_path):
+    from mutator.workers import SKIP_LINK, create_workers, new_run_dir
+
+    assert {".dart_tool", "build"} <= SKIP_LINK
+    for relative, text in PUB.items():
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        os.utime(path, (1_000_000, 1_000_000))
+    source = tmp_path / "packages" / "app" / "lib" / "board.dart"
+    worker = create_workers(
+        new_run_dir(tmp_path), tmp_path, "packages/app/lib/board.dart", source.read_bytes(), 1
+    )[0]
+    for relative in (
+        ".dart_tool/package_config.json",
+        ".dart_tool/package_graph.json",
+        "pubspec.lock",
+        "packages/app/.dart_tool/pub/workspace_ref.json",
+        "packages/app/.dart_tool/version",
+    ):
+        parts = Path(relative).parts
+        for index in range(1, len(parts) + 1):
+            assert not worker.joinpath(*parts[:index]).is_symlink(), relative
+        assert (worker / relative).stat().st_mtime == 1_000_000, relative
+    app = worker / "packages" / "app"
+    assert not (app / ".dart_tool" / "test").exists()
+    assert not (app / ".dart_tool" / "flutter_build").exists()
+    assert not (app / "build").exists()
+    assert (app / "pubspec.yaml").is_symlink()
+    assert (app / "test").is_symlink()

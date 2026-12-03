@@ -357,3 +357,20 @@ def test_clover_marks_statement_and_one_line_method_hits(tmp_path):
     )
     assert covered_lines(tmp_path, source, "php") == {4, 6, 9}
     assert covered_lines(tmp_path, tmp_path / "app" / "Other.php", "php") is None
+
+
+def test_dart_reads_the_lcov_crapper_wrote_for_each_package(tmp_path):
+    for package, hits in (("core", "DA:1,2\nDA:2,0\n"), ("app", "DA:2,1\n")):
+        report = tmp_path / "target" / "coverage" / "dart" / f"packages__{package}" / "lcov.info"
+        report.parent.mkdir(parents=True)
+        report.write_text(
+            f"SF:packages/{package}/lib/board.dart\n{hits}end_of_record\n", encoding="utf-8"
+        )
+        source = tmp_path / "packages" / package / "lib" / "board.dart"
+        source.parent.mkdir(parents=True)
+        source.write_text("int one() =>\n    1;\n", encoding="utf-8")
+    core = tmp_path / "packages" / "core" / "lib" / "board.dart"
+    app = tmp_path / "packages" / "app" / "lib" / "board.dart"
+    assert covered_lines(tmp_path, core, "dart") == {1}
+    assert covered_lines(tmp_path, app, "dart") == {2}
+    assert covered_lines(tmp_path, tmp_path / "packages" / "app" / "lib" / "other.dart", "dart") is None

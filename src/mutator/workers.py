@@ -4,9 +4,10 @@ Each worker is a directory under target/mutation-workers. Project files are
 linked in. An Xcode project, workspace, or asset catalog is copied instead.
 xcodebuild realpaths a project symlink and would compile the original tree.
 actool does not follow a symlinked catalog, so a mutant that still compiles
-is reported killed. The file under test is a private copy, so workers can
-mutate it at the same time without touching the original tree. The overlay
-is removed when the file's mutants finish.
+is reported killed. A Dart package's pub resolution is copied as well. The
+file under test is a private copy, so workers can mutate it at the same time
+without touching the original tree. The overlay is removed when the file's
+mutants finish.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import shutil
 import sys
 import time
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -53,6 +55,7 @@ SKIP_LINK = frozenset(
         "DerivedData",
         ".phpunit.cache",
         ".phpunit.result.cache",
+        ".dart_tool",
     }
 )
 
@@ -348,6 +351,48 @@ def composer_files(root: Path, relative: str) -> set[str]:
     }
 
 
+# `.dart_tool` is not linked, so each worker keeps its own test and build
+# caches. These files are what `flutter test` and `dart test` need to resolve
+# packages without running `pub get`. A linked `pubspec.lock` would let an
+# implicit `pub get` rewrite the original.
+_PUB_FILES = (
+    "pubspec.lock",
+    ".dart_tool/package_config.json",
+    ".dart_tool/package_graph.json",
+    ".dart_tool/version",
+    ".dart_tool/pub/workspace_ref.json",
+    ".flutter-plugins",
+    ".flutter-plugins-dependencies",
+)
+
+
+def pub_files(root: Path, relative: str) -> set[str]:
+    """Pub resolution of every package from the file up to the root.
+
+    A workspace member resolves through the workspace root's package config.
+    """
+
+    found = set()
+    current = (root / relative).parent
+    while True:
+        if (current / "pubspec.yaml").is_file():
+            found.update(
+                (current / name).relative_to(root).as_posix()
+                for name in _PUB_FILES
+                if (current / name).is_file()
+            )
+        if current == root or current.parent == current:
+            return found
+        current = current.parent
+
+
+def _copy_pub_file(worker: Path, root: Path, relative: str) -> None:
+    """Keeps the modification time. Pub resolves again when the lock is newer than the config."""
+
+    _copy_importer(worker, root, relative)
+    shutil.copystat(root / relative, worker / relative)
+
+
 def _overlay(worker: Path, root: Path, relative: str, original: bytes) -> None:
     """Real directories along the source path. Every sibling is a link."""
 
@@ -368,6 +413,7 @@ def create_workers(
     importers = importers_of(root, relative)
     if relative.endswith(".php"):
         importers |= composer_files(root, relative)
+    pub = pub_files(root, relative) if relative.endswith(".dart") else set()
     for index in range(count):
         worker = base / f"worker-{index}"
         worker.mkdir(parents=True, exist_ok=True)
@@ -376,6 +422,8 @@ def create_workers(
         _overlay(worker, root, relative, original)
         for importer in importers:
             _copy_importer(worker, root, importer)
+        for path in pub:
+            _copy_pub_file(worker, root, path)
         created.append(worker)
     return created
 
@@ -510,13 +558,13 @@ def _run_all(
 
 def _probe_worker(
     directory: Path, root: Path, runner, command: Command, cwd: Path
-) -> WorkerBuildFailure | None:
+) -> tuple[WorkerBuildFailure | None, float]:
     """Run the tests on the unmutated overlay. ``None`` means they passed."""
 
     result = runner.run(command, mapped_cwd(directory, root, cwd), None)
     if result.code == 0:
-        return None
-    return WorkerBuildFailure(result.output)
+        return None, result.seconds
+    return WorkerBuildFailure(result.output), result.seconds
 
 
 def run_mutants(
@@ -528,14 +576,15 @@ def run_mutants(
     runner,
     command: Command,
     cwd: Path,
-    timeout: float,
+    timeout: Callable[[float], float],
     file_key: str,
     outcomes: dict[str, str],
 ) -> WorkerBuildFailure | None:
     """Mutate ``sites`` in parallel overlays of ``root``. The source stays put.
 
     The unmutated overlay runs once before any mutant. A failure there is
-    returned, and nothing is recorded as killed.
+    returned, and nothing is recorded as killed. ``timeout`` maps that run's
+    seconds to the mutant timeout.
     """
 
     if not sites:
@@ -547,7 +596,7 @@ def run_mutants(
         directories = create_workers(
             base, root, relative, original, worker_count(len(sites), max_workers)
         )
-        failure = _probe_worker(directories[0], root, runner, command, cwd)
+        failure, seconds = _probe_worker(directories[0], root, runner, command, cwd)
         if failure is None:
             _run_all(
                 directories,
@@ -559,7 +608,7 @@ def run_mutants(
                 runner,
                 command,
                 cwd,
-                timeout,
+                timeout(seconds),
                 file_key,
             )
     finally:

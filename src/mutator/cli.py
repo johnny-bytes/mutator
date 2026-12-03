@@ -69,9 +69,9 @@ HELP = f"""\
 Usage: mutator [options] [path-or-filter ...]
 
 Discover mutation sites in Clojure, Java, Go, TypeScript, Rust, Python, Swift,
-and PHP, run the project's tests against each one, and write `.metrics/mutate` for
-uml-viewer. Namespaces and function names are the ones crapper writes into
-`.metrics/crap.edn`.
+PHP, and Dart, run the project's tests against each one, and write
+`.metrics/mutate` for uml-viewer. Namespaces and function names are the ones
+crapper writes into `.metrics/crap.edn`.
 
 A form id is `defn/<name>` or, for a private operation, `defn-/<name>`.
 uml-viewer joins that name to the operation and joins `:namespace` to the
@@ -108,7 +108,8 @@ Options:
                                 and a Mac with Xcode. Example:
                                 platform=iOS Simulator,name=iPhone 16.
   --timeout-factor <number>     Mutant timeout, as a multiple of the baseline
-                                duration. Default: 10. The timeout is at least
+                                or the unmutated worker run, whichever took
+                                longer. Default: 10. The timeout is at least
                                 2 seconds.
   --mutation-warning <number>   Warn when a file selects more covered sites
                                 than this. Default: 50.
@@ -129,7 +130,9 @@ named {_skip_directory_text()} are skipped at any depth. A test directory
 path, and so is src/test and src/tests. A deeper directory with one of those
 names, such as src/pkg/test, is mutated. Files whose names mark them as tests
 are also skipped. Swift also skips a directory whose name ends with Tests
-(Tests, AppTests) at any depth, and a file named *Tests.swift.
+(Tests, AppTests) at any depth, and a file named *Tests.swift. Dart skips
+test, integration_test, and test_driver at any depth, *_test.dart, and files
+build_runner, intl, or gen-l10n write (*.g.dart, *.freezed.dart, lib/generated).
 
 The default, once a snapshot exists, reruns survivors and sites in functions
 whose text changed. Killed mutants in unchanged functions are kept.
@@ -156,9 +159,12 @@ Coverage, when it is produced, uses the same commands as crapper:
   Swift        swift test --enable-code-coverage, then llvm-cov JSON;
                or xcodebuild test and xcrun xccov view --report --json
   PHP          Pest or PHPUnit --coverage-clover
+  Dart         flutter test --coverage, or dart run coverage:test_with_coverage;
+               through fvm when the project pins an SDK
 
 SwiftPM tests are `swift test`. Xcode and iOS tests are `xcodebuild test`.
-iOS runs only on a Mac with Xcode.
+iOS runs only on a Mac with Xcode. Each Dart mutant runs the whole suite of
+its pub package with `flutter test` or `dart test`, without coverage.
 
 A site on a line the report does not mark as hit is uncovered and is not run.
 """

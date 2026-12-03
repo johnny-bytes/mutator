@@ -295,3 +295,85 @@ class Bar
         ("defn-/hide", "True", "False"),
     }
     assert {site.namespace for site in sites} == {"App\\Foo\\Bar"}
+
+
+DART = """class Board {
+  bool ready = true;
+
+  Board._internal() : ready = false;
+
+  int place(int x, int? y) {
+    if (x > 0 && ready || x == 1) {
+      return x + 1;
+    }
+    while (x < 2 && !ready) {
+      x = x * 2;
+    }
+    do {
+      x = x - 1;
+    } while (x >= 1);
+    final z = y ?? 0;
+    final n = -x;
+    final forced = y!;
+    if (y case final int w when w > 0) {}
+    // a > b && true
+    final label = 'x > 0 && true';
+    return x != z ? n + forced : (x <= 0 ? 1 : x / 1).toInt();
+  }
+
+  bool _hide() => false;
+
+  @override
+  bool operator ==(Object other) => !(other is! Board);
+}
+"""
+
+
+def test_dart_uses_the_java_decisions_and_negates_conditions(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text("name: game\n", encoding="utf-8")
+    sites = _sites(tmp_path, "lib/board.dart", DART)
+    place = [site for site in sites if site.name == "place"]
+    pairs = {(site.original, site.mutant) for site in place}
+    for pair in [
+        (">", ">="),
+        (">=", ">"),
+        ("<", "<="),
+        ("<=", "<"),
+        ("==", "!="),
+        ("!=", "=="),
+        ("&&", "||"),
+        ("||", "&&"),
+        ("+", "-"),
+        ("-", "+"),
+        ("*", "/"),
+        ("/", "*"),
+        ("??", "||"),
+        ("!", ""),
+        ("-", ""),
+        ("0", "1"),
+        ("1", "0"),
+    ]:
+        assert pair in pairs, pair
+    negated = {site.original for site in place if site.mutant == f"!({site.original})"}
+    assert negated == {"x > 0 && ready || x == 1", "x < 2 && !ready", "x >= 1"}
+    assert [site.line for site in place if (site.original, site.mutant) == ("!", "")] == [10]
+    assert all(site.line not in {20, 21} for site in place)
+    assert {site.namespace for site in sites} == {"game.board.Board"}
+
+
+def test_a_dart_operator_declaration_and_is_not_are_not_sites(tmp_path):
+    sites = _sites(tmp_path, "lib/board.dart", DART)
+    equals = {(site.original, site.mutant) for site in sites if site.name == "operator =="}
+    assert equals == {("!", "")}
+
+
+def test_a_dart_name_that_starts_with_an_underscore_is_private(tmp_path):
+    sites = _sites(tmp_path, "lib/board.dart", DART)
+    described = {(site.form_id, site.original, site.mutant) for site in sites if site.name != "place"}
+    assert ("defn-/_hide", "false", "true") in described
+    assert ("defn-/Board._internal", "false", "true") in described
+    assert ("defn/place", "+", "-") not in described
+    assert is_private("dart", "_hide", DART, 25, 25)
+    assert is_private("dart", "Board._internal", DART, 4, 4)
+    assert not is_private("dart", "place", DART, 6, 23)
+    assert not is_private("dart", "operator ==", DART, 28, 28)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from functools import partial
 from pathlib import Path
 
 from mutator.crapper_link import ensure_crapper
@@ -226,6 +227,12 @@ def _worker_failure(file_key: str, command: Command, failure: WorkerBuildFailure
     )
 
 
+def _mutant_timeout(baseline: float, factor: float, worker: float) -> float:
+    """A worker starts without the real tree's build and compile caches, so it can be slower."""
+
+    return max(2.0, max(baseline, worker) * factor)
+
+
 def _apply_selected(
     path,
     root,
@@ -257,7 +264,7 @@ def _apply_selected(
     ok, seconds, tail = baselines[cache_key]
     if not ok:
         return _baseline_failure(file_key, command, tail)
-    timeout = max(2.0, seconds * timeout_factor)
+    timeout = partial(_mutant_timeout, seconds, timeout_factor)
     failure = run_mutants(
         root,
         path,

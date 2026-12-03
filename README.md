@@ -1,8 +1,8 @@
 # mutator
 
-Mutation testing for Clojure, Java, Go, TypeScript, Rust, Python, Swift, and PHP. One run detects the language of each source file, applies that language's mutation rules, and writes the snapshot [uml-viewer](https://github.com/unclebob/uml-viewer) already reads.
+Mutation testing for Clojure, Java, Go, TypeScript, Rust, Python, Swift, PHP, and Dart. One run detects the language of each source file, applies that language's mutation rules, and writes the snapshot [uml-viewer](https://github.com/unclebob/uml-viewer) already reads.
 
-Clojure follows [clj-mutate](https://github.com/unclebob/clj-mutate). Go follows [mutate4go](https://github.com/unclebob/mutate4go). Java follows [mutate4java](https://github.com/unclebob/mutate4java). TypeScript, Rust, Python, and PHP use the same decisions as Java, spelled in that language. Function names and namespaces come from [crapper](https://github.com/unclebob/crapper), which is what uml-viewer joins to `.metrics/crap.edn`.
+Clojure follows [clj-mutate](https://github.com/unclebob/clj-mutate). Go follows [mutate4go](https://github.com/unclebob/mutate4go). Java follows [mutate4java](https://github.com/unclebob/mutate4java). TypeScript, Rust, Python, PHP, and Dart use the same decisions as Java, spelled in that language. Function names and namespaces come from [crapper](https://github.com/unclebob/crapper), which is what uml-viewer joins to `.metrics/crap.edn`.
 
 A mutant is killed when the tests fail or time out. It survives when the tests still pass. A worker that cannot run the tests on the unmutated source is not a kill. That run stops the way a failed baseline does, and the snapshot is left as it was. A site on a line the coverage report does not hit is uncovered and is not run. The score uml-viewer paints is killed / (killed + survived).
 
@@ -14,7 +14,7 @@ A mutant is killed when the tests fail or time out. It survives when the tests s
 
 The first run creates `.venv` and installs the tool. crapper has to be checked out next to this directory (`../crapper`), because that is where the namespace and function names come from. From a project root the tool walks the tree and writes `.metrics/mutate/<namespace>.edn`.
 
-Directories such as `vendor`, `node_modules`, `target`, `build`, `.build`, `.swiftpm`, `DerivedData`, and `testdata` are skipped at any depth. A test directory (`test`, `tests`, `spec`, `specs`, or `__tests__`) is skipped when it is the first component of the path, and so is `src/test` and `src/tests`. A deeper directory with one of those names, such as `src/pkg/test`, is mutated. Files whose names mark them as tests, such as `test_foo.py`, `foo_test.go`, or `foo.test.ts`, are also skipped. Swift also skips a directory whose name ends with `Tests` (`Tests`, `AppTests`) at any depth, and a file named `*Tests.swift`.
+Directories such as `vendor`, `node_modules`, `target`, `build`, `.build`, `.swiftpm`, `DerivedData`, `.dart_tool`, and `testdata` are skipped at any depth. A test directory (`test`, `tests`, `spec`, `specs`, or `__tests__`) is skipped when it is the first component of the path, and so is `src/test` and `src/tests`. A deeper directory with one of those names, such as `src/pkg/test`, is mutated. Files whose names mark them as tests, such as `test_foo.py`, `foo_test.go`, or `foo.test.ts`, are also skipped. Swift also skips a directory whose name ends with `Tests` (`Tests`, `AppTests`) at any depth, and a file named `*Tests.swift`. Dart skips a `test`, `integration_test`, or `test_driver` directory at any depth, because each pub package keeps its tests next to its own `pubspec.yaml`. It also skips a file named `*_test.dart` and the files crapper treats as generated: `*.g.dart`, `*.freezed.dart`, `*.mocks.dart`, `*.gr.dart`, `*.config.dart`, `lib/generated/`, and gen-l10n output.
 
 The first run of a tree executes every covered mutant. Start with the file you are working on.
 
@@ -37,7 +37,7 @@ Exit `0` when every executed mutant was killed. Exit `2` when the baseline tests
 
 Mutants of one file run at the same time. The default is one worker per core. `--max-workers` sets the cap. The run uses the smaller of that cap, the number of cores, and the number of selected sites. Files are still taken one at a time.
 
-Each worker is a directory under `target/mutation-workers`. The file being mutated is a private copy. A module that reaches that file through a relative import is copied too, so Node resolves the import to the private copy. For a PHP file, the Composer package's `vendor/autoload.php`, `vendor/composer/`, `vendor/bin/`, and `phpunit.xml` are copied: PHP resolves symlinks in `__DIR__`, and Composer finds the project from there, so a linked autoloader would load the original file. The rest of the tree is linked. An Xcode project, workspace, or asset catalog is copied: xcodebuild realpaths a project symlink, and actool will not follow a symlinked catalog. The original files stay as they are. The overlay is removed when that file's mutants finish.
+Each worker is a directory under `target/mutation-workers`. The file being mutated is a private copy. A module that reaches that file through a relative import is copied too, so Node resolves the import to the private copy. For a PHP file, the Composer package's `vendor/autoload.php`, `vendor/composer/`, `vendor/bin/`, and `phpunit.xml` are copied: PHP resolves symlinks in `__DIR__`, and Composer finds the project from there, so a linked autoloader would load the original file. For a Dart file, `.dart_tool` is not linked, so each worker keeps its own test and build caches. The package's `pubspec.lock` and `.dart_tool/package_config.json`, `package_graph.json`, and `version`, and those of every enclosing pub package or workspace, are copied with their modification times: with them `flutter test` does not resolve packages again, and an implicit `pub get` cannot rewrite the original lock. The rest of the tree is linked. An Xcode project, workspace, or asset catalog is copied: xcodebuild realpaths a project symlink, and actool will not follow a symlinked catalog. The original files stay as they are. The overlay is removed when that file's mutants finish.
 
 The baseline still runs once, in the real tree, before any worker starts. One worker then runs that same command on the unmutated copy. If that fails, the failure is not a kill. The mutant command runs inside the worker, in the same directory it would have used in the real tree, so a relative path such as `src` or `./pkg` refers to the overlay. A copy left under `target/mutator-backup/` by an interrupted older run is restored before a non-scan run.
 
@@ -87,8 +87,9 @@ uml-viewer loads every `*.edn` file under `.metrics/mutate`. Each file is one na
 | Python | the dotted module path, or `module.Class` | the function or method name |
 | Swift | the module, or `Module.Type` | the function, method, initializer, or stored closure |
 | PHP | the namespace (`App\Foo`), or `App\Foo\Class` | the function or method name |
+| Dart | the library (`package.src.path`), or `library.Type` | the function, method, getter, setter, operator, or constructor (`Type.named`) |
 
-`defn-` is Clojure's private form. Elsewhere a private method, an unexported Go function, a Python name that starts with `_`, a Rust function that is not `pub`, a TypeScript `private` / `#` name, a Swift `private` / `fileprivate` declaration, or a PHP `private` method uses `defn-/`. A closure that crapper does not report as its own entry, including a closure stored in a local `let`, is attributed to the enclosing function.
+`defn-` is Clojure's private form. Elsewhere a private method, an unexported Go function, a Python name that starts with `_`, a Rust function that is not `pub`, a TypeScript `private` / `#` name, a Swift `private` / `fileprivate` declaration, a PHP `private` method, or a Dart name that starts with `_` (`_hide`, `Box._internal`) uses `defn-/`. A closure that crapper does not report as its own entry, including a closure stored in a local `let`, is attributed to the enclosing function.
 
 ## What each language mutates
 
@@ -104,12 +105,13 @@ Tokens inside strings, comments, and quoted Clojure forms are left alone. A repl
 | Python | the Java set, spelled `and`/`or`, `not`, and `True`/`False`. |
 | Swift | the Java set, plus `===`/`!==` and `??` to `||`. A boolean condition of `if`, `guard`, `while`, or `repeat-while` is wrapped in `!()`. Comma-separated conditions are each negated. A `let` or `var` binding is not. Logical `!` and unary `-` are deleted. Force-unwrap `!` is left alone. Statements and `return`s are not deleted; the other languages do not delete them either. |
 | PHP | the Java set, plus `and`/`or`, `===`/`!==`, and `??` to `||`. `true`/`false` flip in the case they are written in (`TRUE` becomes `FALSE`). |
+| Dart | the Java set, plus `??` to `||`. The condition of `if`, `while`, or `do-while` is wrapped in `!()`; `if (x case P)` matches a pattern and is not. Logical `!` and unary `-` are deleted. The null assertion `x!`, `is!`, and an operator declaration (`operator ==`) are left alone. |
 
-Swift does not mutate `?.`. The `?` on an optional type is not an operator. `if case` is not split by the grammar crapper uses, so that statement contributes no sites.
+Swift and Dart do not mutate `?.`. The `?` on an optional type is not an operator. `if case` is not split by the Swift grammar crapper uses, so that statement contributes no sites. Dart leaves `~/`, `%`, bitwise operators, `??=`, compound assignments, patterns in a `case`, and the `?:` condition alone.
 
 ## Tests and coverage
 
-The baseline command has to pass before any mutant runs. A mutant's timeout is ten times that baseline, and at least two seconds. `--timeout-factor` changes the multiple. `--test-command` replaces the default. Defaults:
+The baseline command has to pass before any mutant runs. A mutant's timeout is ten times the slower of that baseline and the unmutated worker run, and at least two seconds. A worker does not share the real tree's build and compile caches, so its first run can be the slower one. `--timeout-factor` changes the multiple. `--test-command` replaces the default. Defaults:
 
 | Language | Command | Where |
 | --- | --- | --- |
@@ -121,6 +123,7 @@ The baseline command has to pass before any mutant runs. A mutant's timeout is t
 | Python | the project's `.venv` or `venv` Python running `pytest`, or `unittest discover` | nearest project file |
 | Swift | `swift test` when a `Package.swift` contains the file. Otherwise `xcodebuild test` for the nearest `.xcworkspace` or `.xcodeproj` | the package directory, or the directory that holds the Xcode project |
 | PHP | `vendor/bin/pest --no-coverage`, or `vendor/bin/phpunit --no-coverage` | nearest `composer.json` |
+| Dart | `flutter test` when `dependencies` names the Flutter SDK, otherwise `dart test`. Prefixed with `fvm` when crapper finds `.fvmrc` or `.fvm` and `fvm` is installed. Every mutant runs the package's whole suite. | nearest `pubspec.yaml` |
 
 `--xcode-scheme` sets the Xcode scheme. Without it, the run uses the first shared scheme, or the project name when the project has no shared scheme. `--xcode-destination` is the `xcodebuild -destination` value, passed as one argument. An iOS run needs it, for example `platform=iOS Simulator,name=iPhone 16`. iOS and Xcode tests run only on a Mac with Xcode. A file inside a SwiftPM package is tested with `swift test` even when an Xcode project is also in the tree.
 
@@ -128,7 +131,7 @@ The baseline command has to pass before any mutant runs. A mutant's timeout is t
 ./mutator --xcode-scheme App --xcode-destination 'platform=iOS Simulator,name=iPhone 16'
 ```
 
-Coverage is generated with crapper's commands unless `--use-existing-coverage` or `--no-coverage` is set. A file missing from the report is treated as uncovered, and the run says so. Swift coverage is the JSON crapper writes under `target/coverage/swift/`: llvm-cov export after `swift test --enable-code-coverage`, or `xcrun xccov view --report --json` after `xcodebuild test -enableCodeCoverage YES`. A hit region marks every line from its start through its end. A nested region with count zero leaves those lines uncovered, and a line in no region is uncovered. An xccov summary has no regions, so the function's line is covered when that function has covered lines.
+Coverage is generated with crapper's commands unless `--use-existing-coverage` or `--no-coverage` is set. A file missing from the report is treated as uncovered, and the run says so. Swift coverage is the JSON crapper writes under `target/coverage/swift/`: llvm-cov export after `swift test --enable-code-coverage`, or `xcrun xccov view --report --json` after `xcodebuild test -enableCodeCoverage YES`. A hit region marks every line from its start through its end. A nested region with count zero leaves those lines uncovered, and a line in no region is uncovered. An xccov summary has no regions, so the function's line is covered when that function has covered lines. Dart coverage is the LCOV crapper copies to `target/coverage/dart/` after `flutter test --coverage` or `dart run coverage:test_with_coverage`; a pure Dart package needs `coverage` as a dev dependency.
 
 ## Development
 

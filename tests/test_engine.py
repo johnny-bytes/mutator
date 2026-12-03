@@ -377,6 +377,68 @@ def test_a_php_mutant_is_killed_through_the_composer_autoloader(tmp_path):
     assert source.read_bytes() == original
 
 
+# A stand-in for `flutter test`. Pub resolves `package:app` through the config
+# in `.dart_tool`, relative to the package, and an implicit `pub get` rewrites
+# `pubspec.lock`.
+_FLUTTER = """#!/usr/bin/env python3
+import os
+import sys
+from pathlib import Path
+
+config = Path(".dart_tool/package_config.json")
+if sys.argv[1:] != ["test"] or config.is_symlink() or not config.is_file():
+    sys.exit(2)
+with open("pubspec.lock", "a", encoding="utf-8") as lock:
+    lock.write(os.getcwd() + "\\n")
+text = Path("lib/board.dart").read_text(encoding="utf-8")
+sys.exit(0 if "x > 0" in text else 1)
+"""
+
+PUB_FILES = {
+    "pubspec.yaml": "name: app\ndependencies:\n  flutter:\n    sdk: flutter\n",
+    "pubspec.lock": "packages: {}\n",
+    ".dart_tool/package_config.json": '{"configVersion": 2, "packages": []}\n',
+    "test/board_test.dart": "void main() {}\n",
+    "lib/board.dart": "bool positive(int x) => x > 0;\n\nint label() => 1;\n",
+}
+
+
+def test_a_dart_mutant_runs_flutter_test_on_the_worker_copy(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "flutter").write_text(_FLUTTER, encoding="utf-8")
+    (bin_dir / "flutter").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    root = tmp_path / "app"
+    for relative, text in PUB_FILES.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    source = root / "lib" / "board.dart"
+    original = source.read_bytes()
+    result = mutate_file(
+        source,
+        root,
+        runner=CommandRunner(),
+        covered_lines=None,
+        ignore_coverage=True,
+        mutate_all=True,
+        lines=None,
+        test_command=None,
+        timeout_factor=10,
+        mutation_warning=50,
+        baselines={},
+        max_workers=2,
+    )
+    assert result.baseline_failed is False
+    assert {(form.name, form.killed, form.survived) for form in result.forms} == {
+        ("positive", 2, 0),
+        ("label", 0, 1),
+    }
+    assert source.read_bytes() == original
+    assert "mutation-workers" not in (root / "pubspec.lock").read_text(encoding="utf-8")
+
+
 def test_a_mutation_run_leaves_the_project_tree_unchanged(tmp_path):
     path = tmp_path / "src" / "demo.py"
     path.parent.mkdir()
@@ -408,6 +470,39 @@ def test_a_mutation_run_leaves_the_project_tree_unchanged(tmp_path):
     )
     assert path.read_text(encoding="utf-8") == original
     assert [item for item in (tmp_path / "target").rglob("*") if item.is_file()] == []
+
+
+def test_the_mutant_timeout_follows_a_slower_unmutated_worker(tmp_path):
+    path = tmp_path / "src" / "demo.py"
+    path.parent.mkdir()
+    path.write_text("def place(x):\n    return x > 0\n", encoding="utf-8")
+
+    class Cold:
+        verbose = False
+        timeouts: list = []
+
+        def run(self, command, cwd, timeout):
+            self.timeouts.append(timeout)
+            seconds = 3.0 if "mutation-workers" in cwd.as_posix() else 0.5
+            return CommandResult(code=0, timed_out=False, seconds=seconds, output="")
+
+    runner = Cold()
+    mutate_file(
+        path,
+        tmp_path,
+        runner=runner,
+        covered_lines=None,
+        ignore_coverage=True,
+        mutate_all=True,
+        lines=None,
+        test_command="fake",
+        timeout_factor=10,
+        mutation_warning=50,
+        baselines={},
+        max_workers=1,
+    )
+    assert runner.timeouts[:2] == [None, None]
+    assert set(runner.timeouts[2:]) == {30.0}
 
 
 def test_restore_backups_puts_an_interrupted_mutant_back(tmp_path):
