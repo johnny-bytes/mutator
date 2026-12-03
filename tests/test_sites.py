@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from mutator.functions import form_id, is_private, project_functions, sites_in_file
-from mutator.sites import discover_raw
+from mutator.sites import apply_site, discover_raw
 
 
 def _sites(tmp_path: Path, relative: str, source: str):
@@ -345,9 +345,6 @@ def test_dart_uses_the_java_decisions_and_negates_conditions(tmp_path):
         ("||", "&&"),
         ("+", "-"),
         ("-", "+"),
-        ("*", "/"),
-        ("/", "*"),
-        ("??", "||"),
         ("!", ""),
         ("-", ""),
         ("0", "1"),
@@ -377,3 +374,21 @@ def test_a_dart_name_that_starts_with_an_underscore_is_private(tmp_path):
     assert is_private("dart", "Board._internal", DART, 4, 4)
     assert not is_private("dart", "place", DART, 6, 23)
     assert not is_private("dart", "operator ==", DART, 28, 28)
+
+
+def test_dart_does_not_swap_multiply_and_divide(tmp_path):
+    sites = _sites(tmp_path, "lib/board.dart", DART)
+    originals = {site.original for site in sites}
+    assert "*" not in originals
+    assert "/" not in originals
+
+
+def test_dart_replaces_an_if_null_expression_by_its_right_operand(tmp_path):
+    source = "int pick(int? a, int? b, int c) {\n  return a ?? b ?? c;\n}\n"
+    sites = _sites(tmp_path, "lib/pick.dart", source)
+    if_null = [site for site in sites if site.category == "logical"]
+    assert [(site.original, site.mutant) for site in if_null] == [("a ?? b ?? c", "b ?? c"), ("b ?? c", "c")]
+    assert all("||" not in site.mutant for site in sites)
+    outer = if_null[0]
+    mutated = apply_site(source, outer.start, outer.end, outer.mutant)
+    assert mutated == "int pick(int? a, int? b, int c) {\n  return b ?? c;\n}\n"

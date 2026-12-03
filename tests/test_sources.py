@@ -67,6 +67,12 @@ CASES = {
     "packages/core/integration_test/app.dart": False,
     "packages/core/test_driver/app.dart": False,
     ".dart_tool/flutter_gen/gen_l10n/app_localizations.dart": False,
+    "app/Models/User.php": True,
+    "packages/billing/src/Invoice.php": True,
+    "packages/billing/tests/TestCase.php": False,
+    "app/Modules/Billing/tests/Unit/InvoiceTest.php": False,
+    "app/Modules/Billing/test/Helper.php": False,
+    "app/Modules/Billing/spec/Helper.php": True,
 }
 
 
@@ -189,3 +195,11 @@ def test_a_dart_helper_under_a_package_test_directory_is_reported_as_a_test(tmp_
     assert chosen == []
     assert "packages/core/test/helpers.dart" in captured.err
     assert "box.g.dart" not in captured.err
+
+
+def test_a_php_helper_under_a_nested_tests_directory_is_reported_as_a_test(tmp_path, capsys):
+    helper = _write(tmp_path, "packages/billing/tests/TestCase.php", "<?php\nclass TestCase {}\n")
+    chosen = select_files(parse_args(["--root", str(tmp_path), str(helper)]))
+    captured = capsys.readouterr()
+    assert chosen == []
+    assert "packages/billing/tests/TestCase.php" in captured.err

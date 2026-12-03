@@ -133,6 +133,7 @@ are also skipped. Swift also skips a directory whose name ends with Tests
 (Tests, AppTests) at any depth, and a file named *Tests.swift. Dart skips
 test, integration_test, and test_driver at any depth, *_test.dart, and files
 build_runner, intl, or gen-l10n write (*.g.dart, *.freezed.dart, lib/generated).
+PHP skips test and tests at any depth, such as packages/billing/tests.
 
 The default, once a snapshot exists, reruns survivors and sites in functions
 whose text changed. Killed mutants in unchanged functions are kept.

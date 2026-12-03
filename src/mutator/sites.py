@@ -7,8 +7,8 @@ TypeScript also mutates `??` to `||` and `?.` to `.` (removed on a call or
 index). Swift mutates `??` to `||` and wraps a boolean condition of `if`,
 `guard`, `while`, or `repeat-while` in `!()`. JavaScript files use the
 TypeScript rules. PHP also mutates `??` to `||`, and flips `TRUE` / `false`
-in the case it is written in. Dart mutates `??` to `||` and wraps the
-condition of `if`, `while`, or `do-while` in `!()`.
+in the case it is written in. Dart replaces `a ?? b` by `b`, does not swap
+`*` and `/`, and wraps the condition of `if`, `while`, or `do-while` in `!()`.
 """
 
 from __future__ import annotations
@@ -202,7 +202,11 @@ def _category(token: str) -> str:
 def _binary_mutant(language: str, token: str) -> str | None:
     if language == "go" and token == "/":
         return None
-    if token == "??" and language not in {"typescript", "swift", "php", "dart"}:
+    # Dart's `/` on two ints yields a double and `||` takes only bools, so
+    # these mutants rarely compile and would count as kills.
+    if language == "dart" and token in {"*", "/", "??"}:
+        return None
+    if token == "??" and language not in {"typescript", "swift", "php"}:
         return None
     return _BINARY.get(token)
 
@@ -361,6 +365,16 @@ def _visit_binary(node, token: str, parent: str, language: str, found: list[RawS
         _add(found, node, token, mutant, _category(token))
 
 
+def _visit_dart_if_null(node, token: str, language: str, data: bytes, found: list[RawSite]) -> None:
+    """`a ?? b` becomes `b`."""
+
+    if language != "dart" or token != "??" or node.parent.type != "if_null_expression":
+        return
+    right = node.next_sibling
+    if right is not None:
+        _add(found, node.parent, _text(data, node.parent), _text(data, right), "logical")
+
+
 def _visit_optional(node, token: str, language: str, found: list[RawSite]) -> None:
     if language != "typescript" or token != "?.":
         return
@@ -424,6 +438,7 @@ def _visit_leaf(node, data: bytes, language: str, found: list[RawSite]) -> None:
     token = _text(data, node)
     parent = _dart_parent(node) if language == "dart" else _parent_type(node)
     _visit_binary(node, token, parent, language, found)
+    _visit_dart_if_null(node, token, language, data, found)
     _visit_optional(node, token, language, found)
     _visit_not(node, token, parent, found)
     _visit_negation(node, token, parent, found)
