@@ -11,7 +11,7 @@ from mutator.functions import form_digests, form_spans, sites_in_file
 from mutator.metrics import load_history, source_key, write_results
 from mutator.model import FormResult, RunResult, Site
 from mutator.report import format_scan
-from mutator.runner import Command, CommandRunner, display_command, test_plan
+from mutator.runner import Command, CommandRunner, dart_problem, display_command, test_plan
 from mutator.workers import WorkerBuildFailure, run_mutants
 
 
@@ -324,6 +324,11 @@ def mutate_file(
     file_key = source_key(path, root)
     if language is None:
         return RunResult(path=file_key, forms=[], written=[], skipped="unsupported file")
+    problem = dart_problem(root, path, test_command) if language == "dart" else None
+    if problem:
+        return RunResult(
+            path=file_key, forms=[], written=[], baseline_failed=True, baseline_message=problem
+        )
     decoded = _decode(path)
     if decoded is None:
         return RunResult(path=file_key, forms=[], written=[], skipped="file is not UTF-8")

@@ -1,6 +1,13 @@
+import subprocess
 import sys
 
-from mutator.runner import CommandRunner, _clojure_command, _python_command, nearest
+from mutator.runner import (
+    CommandRunner,
+    _clojure_command,
+    _python_command,
+    nearest,
+    pub_workspace_problem,
+)
 from mutator.runner import test_plan as plan_command
 
 
@@ -197,3 +204,51 @@ def test_dart_runs_through_fvm_when_the_project_pins_an_sdk(tmp_path, monkeypatc
     assert plan_command(tmp_path, source, "dart", None) == (["fvm", "flutter", "test"], package.resolve())
     monkeypatch.setattr("shutil.which", lambda name: None)
     assert plan_command(tmp_path, source, "dart", None) == (["flutter", "test"], package.resolve())
+
+
+def test_commands_run_with_stdin_closed(tmp_path, monkeypatch):
+    seen = {}
+
+    class Done:
+        returncode = 0
+
+        def communicate(self, timeout=None):
+            return "", None
+
+    def popen(*_args, **kwargs):
+        seen.update(kwargs)
+        return Done()
+
+    monkeypatch.setattr("mutator.runner.subprocess.Popen", popen)
+    CommandRunner().run(["fvm", "dart", "test"], tmp_path, None)
+    assert seen["stdin"] is subprocess.DEVNULL
+
+
+WORKSPACE_PUBSPEC = "name: repo\nworkspace:\n  - packages/app\n"
+MEMBER_PUBSPEC = "name: app\n\nresolution: workspace # pub 3.6\n"
+
+
+def test_a_workspace_member_needs_the_workspace_root(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text(WORKSPACE_PUBSPEC, encoding="utf-8")
+    package = tmp_path / "packages" / "app"
+    source = _dart_package(package, MEMBER_PUBSPEC)
+    message = (
+        "packages/app is a pub workspace member; "
+        f"run mutator from the workspace root {tmp_path.resolve()}."
+    )
+    assert pub_workspace_problem(source, package) == message
+    assert pub_workspace_problem(source, tmp_path / "packages") == message
+    assert pub_workspace_problem(source, tmp_path) is None
+
+
+def test_a_package_outside_a_workspace_is_no_problem(tmp_path):
+    package = tmp_path / "packages" / "app"
+    source = _dart_package(package, MEMBER_PUBSPEC)
+    assert pub_workspace_problem(source, package) is None
+    (tmp_path / "pubspec.yaml").write_text(WORKSPACE_PUBSPEC, encoding="utf-8")
+    (package / "pubspec.yaml").write_text("name: app\n# resolution: workspace\n", encoding="utf-8")
+    assert pub_workspace_problem(source, package) is None
+    loose = tmp_path / "loose" / "tool.dart"
+    loose.parent.mkdir()
+    loose.write_text("void main() {}\n", encoding="utf-8")
+    assert pub_workspace_problem(loose, loose.parent) is None

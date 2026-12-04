@@ -122,3 +122,21 @@ def test_a_failed_coverage_command_does_not_read_the_report(tmp_path, capsys):
     assert "will not be read" in captured.err
     assert "Baseline failed" not in captured.err
     assert path.read_text(encoding="utf-8").startswith("def place")
+
+
+def test_a_workspace_member_root_is_reported_and_not_covered(tmp_path, monkeypatch, capsys):
+    (tmp_path / "pubspec.yaml").write_text("name: repo\nworkspace:\n  - app\n", encoding="utf-8")
+    package = tmp_path / "app"
+    source = package / "lib" / "board.dart"
+    source.parent.mkdir(parents=True)
+    source.write_text("bool positive(int x) => x > 0;\n", encoding="utf-8")
+    (package / "pubspec.yaml").write_text("name: app\nresolution: workspace\n", encoding="utf-8")
+    covered = []
+    monkeypatch.setattr(
+        "crapper.runners.run_coverage",
+        lambda root, files, command: covered.extend(files) or 0,
+    )
+    code = run(["--root", str(package), str(source)])
+    assert code == 2
+    assert covered == []
+    assert "app is a pub workspace member; run mutator from the workspace root" in capsys.readouterr().err

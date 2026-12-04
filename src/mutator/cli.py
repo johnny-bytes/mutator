@@ -12,7 +12,7 @@ from mutator.crapper_link import ensure_crapper
 from mutator.coverage import covered_lines
 from mutator.engine import mutate_file, restore_backups, scan_file
 from mutator.report import format_results, format_site_log
-from mutator.runner import CommandRunner
+from mutator.runner import CommandRunner, pub_workspace_problem
 from mutator.sources import is_mutable_source, is_skipped_test, iter_source_files
 
 
@@ -165,7 +165,8 @@ Coverage, when it is produced, uses the same commands as crapper:
 
 SwiftPM tests are `swift test`. Xcode and iOS tests are `xcodebuild test`.
 iOS runs only on a Mac with Xcode. Each Dart mutant runs the whole suite of
-its pub package with `flutter test` or `dart test`, without coverage.
+its pub package with `flutter test` or `dart test`, without coverage. A pub
+workspace member needs --root at the workspace root.
 
 A site on a line the report does not mark as hit is uncovered and is not run.
 """
@@ -488,6 +489,18 @@ def _prepare_coverage(options: Options, root: Path, files: list[Path]) -> int:
     return 0
 
 
+def _coverable(root: Path, files: list[Path]) -> list[Path]:
+    """Leaves out a workspace member that `mutate_file` stops: its coverage
+    run would resolve the workspace outside `root`."""
+
+    language_of = ensure_crapper().discover.language_of
+    return [
+        path
+        for path in files
+        if language_of(path) != "dart" or pub_workspace_problem(path, root) is None
+    ]
+
+
 def _coverage_for(options: Options, root: Path, path: Path) -> set[int] | None:
     if options.no_coverage:
         return None
@@ -611,7 +624,7 @@ def run(argv: list[str] | None = None) -> int:
         return 0
     if not options.scan:
         _restore(root)
-    coverage = _prepare_coverage(options, root, files)
+    coverage = _prepare_coverage(options, root, _coverable(root, files))
     if coverage != 0:
         return coverage
     if options.scan:

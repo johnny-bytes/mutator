@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -95,6 +96,7 @@ class CommandRunner:
                 command,
                 cwd=cwd,
                 shell=isinstance(command, str),
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
@@ -298,6 +300,49 @@ def _dart_plan(root: Path, source: Path) -> tuple[Command, Path]:
     prefix = ["fvm"] if runners.dart_command(directory, root)[0] == "fvm" else []
     tool = "flutter" if runners.uses_flutter(directory) else "dart"
     return [*prefix, tool, "test"], directory
+
+
+_WORKSPACE_MEMBER = re.compile(r"""^resolution:\s*['"]?workspace['"]?\s*(#.*)?$""", re.MULTILINE)
+_WORKSPACE_ROOT = re.compile(r"^workspace:\s*(#.*)?$", re.MULTILINE)
+
+
+def _workspace_root(package: Path) -> Path | None:
+    for directory in package.parents:
+        if _WORKSPACE_ROOT.search(_read(directory / "pubspec.yaml")):
+            return directory
+    return None
+
+
+def pub_workspace_problem(source: Path, root: Path) -> str | None:
+    """Why a workspace member cannot be tested from `root`, or None.
+
+    Pub writes `.dart_tool/package_config.json` only at the workspace root,
+    so a worker made from a member's tree cannot resolve its packages.
+    """
+
+    root = root.resolve()
+    package = nearest(source, "pubspec.yaml", root)
+    if package is None or not _WORKSPACE_MEMBER.search(_read(package / "pubspec.yaml")):
+        return None
+    workspace = _workspace_root(package)
+    if workspace is None or workspace == root or root in workspace.parents:
+        return None
+    member = package.relative_to(workspace).as_posix()
+    return f"{member} is a pub workspace member; run mutator from the workspace root {workspace}."
+
+
+def dart_problem(root: Path, source: Path, override: str | None) -> str | None:
+    """Why a Dart file's tests cannot run from `root`, or None.
+
+    crapper's FVM check applies to the generated command only.
+    """
+
+    root = root.resolve()
+    problem = pub_workspace_problem(source, root)
+    if problem or override:
+        return problem
+    package = _nearest_marker(source, root, ("pubspec.yaml",))
+    return ensure_crapper().runners.dart_sdk_problem(package, root)
 
 
 _PLANS = {

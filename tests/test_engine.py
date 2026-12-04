@@ -652,3 +652,59 @@ def test_a_scan_marks_a_function_whose_recorded_text_changed(tmp_path):
     text = scan_file(path, tmp_path, covered_lines=None, ignore_coverage=True, lines=None)
     assert "whose text changed" in text
     assert any(line.startswith("* ") for line in text.splitlines())
+
+
+class NoTests:
+    verbose = False
+
+    def run(self, command, cwd, timeout):
+        raise AssertionError(f"ran {command} in {cwd}")
+
+
+def _mutate_dart(source, root):
+    return mutate_file(
+        source,
+        root,
+        runner=NoTests(),
+        covered_lines=None,
+        ignore_coverage=True,
+        mutate_all=True,
+        lines=None,
+        test_command=None,
+        timeout_factor=10,
+        mutation_warning=50,
+        baselines={},
+    )
+
+
+def _pub_package(package: Path, pubspec: str) -> Path:
+    for relative, text in {**PUB_FILES, "pubspec.yaml": pubspec}.items():
+        path = package / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return package / "lib" / "board.dart"
+
+
+def test_a_workspace_member_root_stops_the_dart_file_before_any_test(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text("name: repo\nworkspace:\n  - app\n", encoding="utf-8")
+    package = tmp_path / "app"
+    source = _pub_package(package, "name: app\nresolution: workspace\n")
+    result = _mutate_dart(source, package)
+    assert result.baseline_failed is True
+    assert result.baseline_message == (
+        f"app is a pub workspace member; run mutator from the workspace root {tmp_path.resolve()}."
+    )
+    assert result.forms == []
+
+
+def test_an_unusable_pinned_sdk_stops_the_dart_file_before_any_test(tmp_path, monkeypatch):
+    monkeypatch.setattr("crapper.runners.shutil.which", lambda name: None)
+    package = tmp_path / "app"
+    source = _pub_package(package, PUB_FILES["pubspec.yaml"])
+    (package / ".fvmrc").write_text('{"flutter": "3.47.8"}\n', encoding="utf-8")
+    result = _mutate_dart(source, package)
+    assert result.baseline_failed is True
+    assert result.baseline_message == (
+        f"{package.resolve()} pins Flutter 3.47.8 with FVM, but fvm is not installed. "
+        "Install fvm. Dart coverage will score 0%."
+    )
